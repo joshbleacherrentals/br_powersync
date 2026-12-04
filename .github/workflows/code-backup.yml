@@ -1,0 +1,75 @@
+name: Code Backup
+
+# On every push to main (production), upload the whole git repository (all branches) to the
+# "DB Backups" Google Shared Drive as <UTC yyyy-mm-dd_HHMM>_br_powersync_code.bundle, so the code
+# survives even if the GitHub account is lost.
+#
+# Restore:  git clone <file>.bundle br_powersync
+#
+# Security:
+#   * No package install: the upload script uses Node built-ins only, so no third-party code runs
+#     while the service account key is loaded.
+#   * The key is given only to the upload step.
+#   * Not encrypted, by decision (Dec 2026): a forgotten key would make every backup unreadable.
+#   * The service account is a Contributor on the Shared Drive: it can add backups, not delete
+#     them. Old backups are removed by hand.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: code-backup
+  cancel-in-progress: false
+
+env:
+  BACKUP_DRIVE_ID: 0AEKVo9106Ae4Uk9PVA
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # every commit, for the bundle
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Bundle the repository
+        run: |
+          set -euo pipefail
+          # checkout only creates the branch it is on; make a local branch for every remote one
+          # so the bundle holds them all.
+          for ref in $(git for-each-ref --format='%(refname:strip=3)' refs/remotes/origin); do
+            [ "$ref" = "HEAD" ] && continue
+            git show-ref --verify --quiet "refs/heads/$ref" || git branch --track "$ref" "origin/$ref" >/dev/null
+          done
+          STAMP=$(date -u +%Y-%m-%d_%H%M)
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+          mkdir -p out
+          git bundle create "out/${STAMP}_br_powersync_code.bundle" --all
+          git bundle verify "out/${STAMP}_br_powersync_code.bundle"
+
+      - name: Upload to Google Drive
+        env:
+          GOOGLE_BACKUP_SA_KEY: ${{ secrets.GOOGLE_BACKUP_SA_KEY }}
+        run: node scripts/backup/upload-to-drive.mjs out/*
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Code backup ${STAMP:-}"
+            echo '```'
+            ls -lh out 2>/dev/null || echo "no files"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
