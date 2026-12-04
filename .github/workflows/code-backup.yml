@@ -23,7 +23,8 @@ name: Code Backup
 
 on:
   push:
-    branches: [main]
+    # TEMPORARY: test run from this branch before release. Remove before merging.
+    branches: [main, claude/code-backup-749b94]
   schedule:
     - cron: "27 8 * * *" # 08:27 UTC, after bleacher_rentals' nightly job makes the day folder
   workflow_dispatch:
