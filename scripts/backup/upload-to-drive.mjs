@@ -1,9 +1,12 @@
 /**
- * Upload backup files to the "DB Backups" Google Shared Drive as a service account.
+ * Upload backup files into one day's folder of the "DB Backups" Google Shared Drive, as a
+ * service account.
  *
  * Run with plain `node` (Node 22+): node scripts/backup/upload-to-drive.mjs <file>...
- * Each file keeps its own name in Drive.
- * Env: GOOGLE_BACKUP_SA_KEY (the service account's JSON key), BACKUP_DRIVE_ID
+ * Each file keeps its own name. The folder (BACKUP_FOLDER, YYYY-MM-DD) is created when missing.
+ * Env: GOOGLE_BACKUP_SA_KEY (the service account's JSON key), BACKUP_DRIVE_ID, BACKUP_FOLDER
+ *
+ * This script never deletes anything: only bleacher_rentals' nightly job trashes old folders.
  *
  * Node built-ins only, on purpose: the backup job never installs packages, so no third-party
  * code runs while the service account key is loaded.
@@ -61,10 +64,10 @@ async function getAccessToken(key) {
 }
 
 /**
- * Resumable upload (works for files of any size) into the root of a Shared Drive. The file is
+ * Resumable upload (works for files of any size) into a folder of a Shared Drive. The file is
  * streamed from disk, never held in memory. Throws unless Drive reports the same byte count.
  */
-async function uploadToSharedDrive({ accessToken, driveId, filePath, name }) {
+async function uploadToSharedDrive({ accessToken, parentId, filePath, name }) {
   const size = statSync(filePath).size;
 
   const start = await fetch(
@@ -77,7 +80,7 @@ async function uploadToSharedDrive({ accessToken, driveId, filePath, name }) {
         "X-Upload-Content-Type": "application/octet-stream",
         "X-Upload-Content-Length": String(size),
       },
-      body: JSON.stringify({ name, parents: [driveId] }),
+      body: JSON.stringify({ name, parents: [parentId] }),
     },
   );
   if (!start.ok) throw new Error(`Drive upload start failed: ${start.status} ${await start.text()}`);
@@ -100,26 +103,86 @@ async function uploadToSharedDrive({ accessToken, driveId, filePath, name }) {
   return { id: uploaded.id, name: uploaded.name, size: uploadedSize };
 }
 
+// ── Day folders ──────────────────────────────────────────────────────────────────────────────
+//
+// Every backup lands in a folder named after its day (YYYY-MM-DD, America/Toronto) at the root of
+// the Shared Drive: the app, br_driver and br_powersync all write into the same day's folder.
+
+const FOLDER_MIME = "application/vnd.google-apps.folder";
+const DAY_FOLDER = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function driveQueryUrl(driveId, q) {
+  const params = new URLSearchParams({
+    q,
+    corpora: "drive",
+    driveId,
+    includeItemsFromAllDrives: "true",
+    supportsAllDrives: "true",
+    fields: "nextPageToken,files(id,name)",
+    pageSize: "1000",
+  });
+  return `https://www.googleapis.com/drive/v3/files?${params}`;
+}
+
+async function listRootFolders(accessToken, driveId, extraQuery) {
+  const q = `'${driveId}' in parents and mimeType = '${FOLDER_MIME}' and trashed = false${extraQuery}`;
+  const files = [];
+  let pageToken = "";
+  do {
+    const url =
+      driveQueryUrl(driveId, q) + (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "");
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!res.ok) throw new Error(`Drive folder list failed: ${res.status} ${await res.text()}`);
+    const body = await res.json();
+    files.push(...body.files);
+    pageToken = body.nextPageToken ?? "";
+  } while (pageToken);
+  return files;
+}
+
+/** The id of the folder named `name` at the root of the Shared Drive, created when missing. */
+async function findOrCreateDayFolder({ accessToken, driveId, name }) {
+  if (!DAY_FOLDER.test(name)) throw new Error(`Not a day folder name: ${name}`);
+  const existing = await listRootFolders(accessToken, driveId, ` and name = '${name}'`);
+  if (existing.length > 0) return existing[0].id;
+
+  const res = await fetch(
+    "https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json; charset=UTF-8",
+      },
+      body: JSON.stringify({ name, mimeType: FOLDER_MIME, parents: [driveId] }),
+    },
+  );
+  if (!res.ok) throw new Error(`Drive folder create failed: ${res.status} ${await res.text()}`);
+  return (await res.json()).id;
+}
+
 const rawKey = process.env.GOOGLE_BACKUP_SA_KEY;
 const driveId = process.env.BACKUP_DRIVE_ID;
+const folder = process.env.BACKUP_FOLDER;
 const files = process.argv.slice(2);
 
-if (!rawKey || !driveId || files.length === 0) {
+if (!rawKey || !driveId || !folder || files.length === 0) {
   console.error(
-    "Usage: GOOGLE_BACKUP_SA_KEY=… BACKUP_DRIVE_ID=… node scripts/backup/upload-to-drive.mjs <file>...",
+    "Usage: GOOGLE_BACKUP_SA_KEY=… BACKUP_DRIVE_ID=… BACKUP_FOLDER=YYYY-MM-DD node scripts/backup/upload-to-drive.mjs <file>...",
   );
   process.exit(2);
 }
 
 const accessToken = await getAccessToken(JSON.parse(rawKey));
+const parentId = await findOrCreateDayFolder({ accessToken, driveId, name: folder });
 for (const filePath of files) {
   const uploaded = await uploadToSharedDrive({
     accessToken,
-    driveId,
+    parentId,
     filePath,
     name: basename(filePath),
   });
   console.log(
-    `Uploaded ${uploaded.name}: ${(uploaded.size / 1e6).toFixed(1)} MB (Drive id ${uploaded.id}).`,
+    `Uploaded ${folder}/${uploaded.name}: ${(uploaded.size / 1e6).toFixed(1)} MB (Drive id ${uploaded.id}).`,
   );
 }

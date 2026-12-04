@@ -1,8 +1,12 @@
 name: Code Backup
 
 # On every push to main (production), upload the whole git repository (all branches) to the
-# "DB Backups" Google Shared Drive as <UTC yyyy-mm-dd_HHMM>_br_powersync_code.bundle, so the code
-# survives even if the GitHub account is lost.
+# "DB Backups" Google Shared Drive, in that day's folder (Toronto time), so the code survives even
+# if the GitHub account is lost:
+#
+#   2026-12-04/2026-12-04_1527_br_powersync_code.bundle
+#
+# This job never deletes: bleacher_rentals' nightly job trashes old day folders.
 #
 # Restore:  git clone <file>.bundle br_powersync
 #
@@ -53,8 +57,9 @@ jobs:
             [ "$ref" = "HEAD" ] && continue
             git show-ref --verify --quiet "refs/heads/$ref" || git branch --track "$ref" "origin/$ref" >/dev/null
           done
-          STAMP=$(date -u +%Y-%m-%d_%H%M)
+          STAMP=$(TZ=America/Toronto date +%Y-%m-%d_%H%M)
           echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+          echo "BACKUP_FOLDER=${STAMP%_*}" >> "$GITHUB_ENV"
           mkdir -p out
           git bundle create "out/${STAMP}_br_powersync_code.bundle" --all
           git bundle verify "out/${STAMP}_br_powersync_code.bundle"
