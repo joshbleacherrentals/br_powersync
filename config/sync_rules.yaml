@@ -185,6 +185,10 @@ streams:
       # Bleacher models (docs/specs/bleacher-models-and-asset-value.md in bleacher_rentals):
       # the Model select on Assets, the card of a service on /repairs and the Dashboard & Analytics models block.
       - SELECT "BleacherModels".* FROM "BleacherModels" JOIN "Maintainers" ON "Maintainers"."is_active" = true JOIN "Users" ON "Maintainers"."user_uuid" = "Users"."id" WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
+      # Parts Inventory (docs/specs/parts-inventory-tables.md in bleacher_rentals): the part categories and the
+      # on-hand parts, for administrators and maintainers only. Phones and the other web roles do not get them.
+      - SELECT "PartCategories".* FROM "PartCategories" JOIN "Maintainers" ON "Maintainers"."is_active" = true JOIN "Users" ON "Maintainers"."user_uuid" = "Users"."id" WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
+      - SELECT "PartsInventory".* FROM "PartsInventory" JOIN "Maintainers" ON "Maintainers"."is_active" = true JOIN "Users" ON "Maintainers"."user_uuid" = "Users"."id" WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
       - SELECT "BlueBook".* FROM "BlueBook" JOIN "Maintainers" ON "Maintainers"."is_active" = true JOIN "Users" ON "Maintainers"."user_uuid" = "Users"."id" WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
       # Backlog tickets (/roadmap/backlog; docs: bleacher_rentals supabase/migrations/20261020130000_maintainer_roadmap_backlog.sql):
       # a maintainer reads, submits and edits tickets, as an account manager does. The ticket modal
@@ -498,6 +502,10 @@ streams:
       # Bleacher models (docs/specs/bleacher-models-and-asset-value.md in bleacher_rentals):
       # the Model select on Assets, the card of a service on /repairs and the Dashboard & Analytics models block.
       - SELECT "BleacherModels".* FROM "BleacherModels" JOIN "Users" ON "Users"."is_admin" = true WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
+      # Parts Inventory (docs/specs/parts-inventory-tables.md in bleacher_rentals): the part categories and the
+      # on-hand parts, for administrators and maintainers only. Phones and the other web roles do not get them.
+      - SELECT "PartCategories".* FROM "PartCategories" JOIN "Users" ON "Users"."is_admin" = true WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
+      - SELECT "PartsInventory".* FROM "PartsInventory" JOIN "Users" ON "Users"."is_admin" = true WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
       - SELECT "Companies".* FROM "Companies" JOIN "Users" ON "Users"."is_admin" = true WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
       - SELECT "Contacts".* FROM "Contacts" JOIN "Users" ON "Users"."is_admin" = true WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
       - SELECT "Venues".* FROM "Venues" JOIN "Users" ON "Users"."is_admin" = true WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
