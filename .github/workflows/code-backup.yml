@@ -1,0 +1,97 @@
+name: Code Backup
+
+# Every night, and on every push to main (production), upload the whole git repository (all
+# branches) to the "DB Backups" Google Shared Drive, in that day's folder (Toronto time), so the
+# code survives even if the GitHub account is lost:
+#
+#   2026-12-04/2026-12-04_1527_br_powersync_code.bundle
+#
+# This job never deletes: bleacher_rentals' nightly job trashes old day folders.
+#
+# Restore:  git clone <file>.bundle br_powersync
+#
+# Security:
+#   * No package install: the upload script uses Node built-ins only, so no third-party code runs
+#     while the service account key is loaded.
+#   * The key is given only to the upload step.
+#   * Not encrypted, by decision (Dec 2026): a forgotten key would make every backup unreadable.
+#   * The service account is a Contributor on the Shared Drive: it can add backups, not delete
+#     them.
+#
+# Scheduled runs only happen from the default branch (main). GitHub emails a failed scheduled run
+# to whoever last changed the cron line below.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "27 8 * * *" # 08:27 UTC, after bleacher_rentals' nightly job makes the day folder
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: code-backup
+  cancel-in-progress: false
+
+env:
+  BACKUP_DRIVE_ID: 0AEKVo9106Ae4Uk9PVA
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write # only for the "Keep the nightly schedule alive" step
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # every commit, for the bundle
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Bundle the repository
+        run: |
+          set -euo pipefail
+          # checkout only creates the branch it is on; make a local branch for every remote one
+          # so the bundle holds them all.
+          for ref in $(git for-each-ref --format='%(refname:strip=3)' refs/remotes/origin); do
+            [ "$ref" = "HEAD" ] && continue
+            git show-ref --verify --quiet "refs/heads/$ref" || git branch --track "$ref" "origin/$ref" >/dev/null
+          done
+          STAMP=$(TZ=America/Toronto date +%Y-%m-%d_%H%M)
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+          echo "BACKUP_FOLDER=${STAMP%_*}" >> "$GITHUB_ENV"
+          mkdir -p out
+          git bundle create "out/${STAMP}_br_powersync_code.bundle" --all
+          git bundle verify "out/${STAMP}_br_powersync_code.bundle"
+
+      - name: Upload to Google Drive
+        env:
+          GOOGLE_BACKUP_SA_KEY: ${{ secrets.GOOGLE_BACKUP_SA_KEY }}
+        run: node scripts/backup/upload-to-drive.mjs out/*
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Code backup ${STAMP:-}"
+            echo '```'
+            ls -lh out 2>/dev/null || echo "no files"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # GitHub turns off scheduled workflows in a public repo after 60 days without a commit.
+      # Re-enabling this workflow resets that timer, so the nightly backup keeps running even when
+      # nobody commits for months (no empty commits needed).
+      - name: Keep the nightly schedule alive
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/code-backup.yml/enable"
