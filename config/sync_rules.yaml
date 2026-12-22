@@ -205,6 +205,10 @@ streams:
       # and Drivers are already synced to a maintainer above.
       - SELECT "WorkTrackerTypes".* FROM "WorkTrackerTypes" JOIN "Maintainers" ON "Maintainers"."is_active" = true JOIN "Users" ON "Maintainers"."user_uuid" = "Users"."id" WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
       - SELECT "WorkTrackerLineItems".* FROM "WorkTrackerLineItems" JOIN "Maintainers" ON "Maintainers"."is_active" = true JOIN "Users" ON "Maintainers"."user_uuid" = "Users"."id" WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
+      # A week with a QuickBooks bill locks its work trackers (docs/specs/work-tracker-billed-week-lock.md in
+      # bleacher_rentals). The Work Tracker window and the Dashboard drag read that from the week itself, so a
+      # maintainer gets the billed weeks, and only those. Whole rows: other queries sync this table with `*`.
+      - SELECT "WorkTrackerGroups".* FROM "WorkTrackerGroups" JOIN "Maintainers" ON "Maintainers"."is_active" = true JOIN "Users" ON "Maintainers"."user_uuid" = "Users"."id" WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5' AND "WorkTrackerGroups"."qbo_bill_id" IS NOT NULL
       # Assets (docs/specs/maintainer-asset-documents.md in bleacher_rentals): BleacherTypes so the
       # bleacher form finds an existing type instead of trying to create a duplicate; BlueBook is the
       # Documents tab.
