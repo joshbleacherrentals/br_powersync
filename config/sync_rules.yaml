@@ -28,6 +28,15 @@ streams:
       - SELECT * FROM "UserStatuses" WHERE connection.parameter('app') = 'web'
       # AppVersionPolicy: reference data, synced for all users
       - SELECT * FROM "AppVersionPolicy" WHERE connection.parameter('app') = 'web'
+      # Conversations (bleacher_rentals docs/specs/conversations-01-internal-chat.md D1): every active
+      # account reads and posts in every conversation, whatever its roles, so the whole tables go to
+      # every web user who is not deactivated. Replaces the per-role Conversation queries of spec 01.
+      - SELECT "Conversations".* FROM "Conversations" JOIN "Users" ON "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5' WHERE connection.parameter('app') = 'web'
+      - SELECT "ConversationMessages".* FROM "ConversationMessages" JOIN "Users" ON "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5' WHERE connection.parameter('app') = 'web'
+      - SELECT "ConversationMessageMentions".* FROM "ConversationMessageMentions" JOIN "Users" ON "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5' WHERE connection.parameter('app') = 'web'
+      - SELECT "ConversationMessageReadReceipts".* FROM "ConversationMessageReadReceipts" JOIN "Users" ON "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5' WHERE connection.parameter('app') = 'web'
+      - SELECT "ConversationSubscriptions".* FROM "ConversationSubscriptions" JOIN "Users" ON "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5' WHERE connection.parameter('app') = 'web'
+      - SELECT "ConversationTypingIndicators".* FROM "ConversationTypingIndicators" JOIN "Users" ON "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5' WHERE connection.parameter('app') = 'web'
 
       # Email drafts and their uploaded files: each user sees only their own (the role queries
       # below leave every draft out). A sent email has no owner and syncs like any other.
@@ -321,6 +330,8 @@ streams:
       # DriverUnavailability, Notifications, Alerts, UserAlerts, WorkTrackerInspections.
 
       # Developer tables: developer role
+      # Names in the chat (docs/specs/conversations-01-internal-chat.md §10, in bleacher_rentals).
+      - SELECT "Users".* FROM "Users" JOIN "Developers" ON "Developers"."is_active" = true JOIN "Users" AS "dev_user" ON "Developers"."user_uuid" = "dev_user"."id" WHERE connection.parameter('app') = 'web' AND "dev_user"."clerk_user_id" = auth.user_id() AND "dev_user"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
       - SELECT "RoadmapQuarters".* FROM "RoadmapQuarters" JOIN "Developers" ON "Developers"."is_active" = true JOIN "Users" ON "Developers"."user_uuid" = "Users"."id" WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
       - SELECT "RoadmapSprints".* FROM "RoadmapSprints" JOIN "Developers" ON "Developers"."is_active" = true JOIN "Users" ON "Developers"."user_uuid" = "Users"."id" WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
       - SELECT "RoadmapFeatures".* FROM "RoadmapFeatures" JOIN "Developers" ON "Developers"."is_active" = true JOIN "Users" ON "Developers"."user_uuid" = "Users"."id" WHERE connection.parameter('app') = 'web' AND "Users"."clerk_user_id" = auth.user_id() AND "Users"."status_uuid" != '7b65d5a1-8ee0-4b7a-816d-d3ec1ed123c5'
